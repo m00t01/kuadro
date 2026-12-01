@@ -60,7 +60,7 @@ const BLOCKS = [
 const norm = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const TB = [['H1', c => c.toggleHeading({ level: 1 }), e => e.isActive('heading', { level: 1 }), tr('Título 1')], ['H2', c => c.toggleHeading({ level: 2 }), e => e.isActive('heading', { level: 2 }), tr('Título 2')], ['H3', c => c.toggleHeading({ level: 3 }), e => e.isActive('heading', { level: 3 }), tr('Título 3')],
   ['B', c => c.toggleBold(), e => e.isActive('bold'), tr('Negrita (Ctrl+B)')], ['I', c => c.toggleItalic(), e => e.isActive('italic'), tr('Cursiva (Ctrl+I)')], ['S', c => c.toggleStrike(), e => e.isActive('strike'), tr('Tachado')],
-  ['• Lista', c => c.toggleBulletList(), e => e.isActive('bulletList'), tr('Lista')], ['1. Lista', c => c.toggleOrderedList(), e => e.isActive('orderedList'), tr('Lista numerada')], ['☑ Tareas', c => c.toggleTaskList(), e => e.isActive('taskList'), tr('Lista de tareas')]];
+  [<Ic n="list" s={15} />, c => c.toggleBulletList(), e => e.isActive('bulletList'), tr('Lista')], [<Ic n="ordered" s={15} />, c => c.toggleOrderedList(), e => e.isActive('orderedList'), tr('Lista numerada')], [<Ic n="sqcheck" s={15} />, c => c.toggleTaskList(), e => e.isActive('taskList'), tr('Lista de tareas')]];
 
 export function RichEditor({ value, editable, onChange, placeholder, onImage, version }) {
   const host = useRef(), ed = useRef(), last = useRef(value || ''), cb = useRef(onChange), imgCb = useRef(onImage); cb.current = onChange; imgCb.current = onImage;
