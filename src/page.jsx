@@ -41,37 +41,81 @@ const SI = {
 };
 const Ico = ({ d }) => <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d={d} /></svg>;
 // Shorts: tarjeta vertical del estante de la portada y el reproductor a pantalla completa.
-function YTShorts({ title, thumb, channel }) {
-  const img = thumb ? <img src={thumb} /> : <div class="yp-noimg">{tr("Sin miniatura")}</div>, handle = '@' + String(channel).replace(/\s+/g, '');
+// Datos que muestra la vista previa (canal, foto, vistas, fecha, duración). Vienen del video enlazado en YouTube,
+// de lo que la persona escribe a mano en esa página o de los datos del canal del proyecto.
+const compact = n => { const x = Number(n); return isFinite(x) ? new Intl.NumberFormat(LOCALE, { notation: 'compact', maximumFractionDigits: 1 }).format(x) : String(n); };
+export const ytAgo = iso => { const t = Date.parse(iso); if (!t) return ''; const s = Math.max(0, (Date.now() - t) / 1000), U = [[31536000, 'año', 'year'], [2592000, 'mes', 'month'], [604800, 'semana', 'week'], [86400, 'día', 'day'], [3600, 'hora', 'hour'], [60, 'minuto', 'minute']];
+  for (const [k, es, en] of U) { const n = Math.floor(s / k); if (n >= 1) return LOCALE === 'es' ? `hace ${n} ${n > 1 ? (es === 'mes' ? 'meses' : es + 's') : es}` : `${n} ${en}${n > 1 ? 's' : ''} ago`; } return tr('hace un momento'); };
+export const isoDur = d => { const m = /PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(d || ''); if (!m) return ''; const [h, mi, se] = [+m[1] || 0, +m[2] || 0, +m[3] || 0]; return (h ? h + ':' + String(mi).padStart(2, '0') : mi) + ':' + String(se).padStart(2, '0'); };
+const viewsTxt = v => v === '' || v == null ? tr('0 vistas') : /^\d+$/.test(String(v).trim()) ? compact(v) + ' ' + tr('vistas') : String(v);
+const ChAv = ({ info, size }) => info.avatar ? <img class="yp-av" src={info.avatar} style={{ width: size + 'px', height: size + 'px' }} alt="" /> : <Avatar name={info.channel} size={size} />;
+function YTShorts({ title, thumb, info }) {
+  const img = thumb ? <img src={thumb} /> : <div class="yp-noimg">{tr("Sin miniatura")}</div>, handle = info.handle || '@' + String(info.channel).replace(/\s+/g, '');
   return <div class="ys-wrap">
     <div class="ys-col"><div class="ys-lab">{tr("Estante de Shorts")}</div>
-      <div class="ys-shelf"><div class="ys-th">{img}</div><div class="ys-t">{title || tr('Sin título')}</div><div class="yp-st">{tr("0 vistas")}</div></div></div>
+      <div class="ys-shelf"><div class="ys-th">{img}</div><div class="ys-t">{title || tr('Sin título')}</div><div class="yp-st">{viewsTxt(info.views)}</div></div></div>
     <div class="ys-col"><div class="ys-lab">{tr("Reproductor")}</div>
       <div class="ys-player"><div class="ys-bg">{img}</div><div class="ys-shade" />
-        <div class="ys-side">{[['like', tr('Me gusta')], ['dislike', tr('No me gusta')], ['comment', '0'], ['share', tr('Compartir')], ['remix', 'Remix']].map(([k, l]) => <div class="ys-btn"><span class="ys-ic"><Ico d={SI[k]} /></span><span>{l}</span></div>)}
-          <div class="ys-disc"><Avatar name={channel} size={30} /></div></div>
-        <div class="ys-bottom"><div class="ys-ch"><Avatar name={channel} size={30} /><b>{handle}</b><span class="ys-sub">{tr("Suscribirme")}</span></div>
+        <div class="ys-side">{[['like', info.likes ? compact(info.likes) : tr('Me gusta')], ['dislike', tr('No me gusta')], ['comment', info.comments ? compact(info.comments) : '0'], ['share', tr('Compartir')], ['remix', 'Remix']].map(([k, l]) => <div class="ys-btn"><span class="ys-ic"><Ico d={SI[k]} /></span><span>{l}</span></div>)}
+          <div class="ys-disc"><ChAv info={info} size={30} /></div></div>
+        <div class="ys-bottom"><div class="ys-ch"><ChAv info={info} size={30} /><b>{handle}</b><span class="ys-sub">{tr("Suscribirme")}</span></div>
           <div class="ys-title">{title || tr('Sin título')}</div></div></div></div>
   </div>;
 }
-function YTCard({ mode, title, thumb, channel }) {
-  if (mode === 'shorts') return <YTShorts title={title} thumb={thumb} channel={channel} />;
-  const img = thumb ? <img src={thumb} /> : <div class="yp-noimg">{tr("Sin miniatura")}</div>;
-  const meta = <><div class="yp-ch">{channel}</div><div class="yp-st">{tr("0 vistas · hace un momento")}</div></>;
-  if (mode === 'search') return <div class="yp search"><div class="yp-th">{img}<span class="yp-dur">10:00</span></div><div class="yp-info"><div class="yp-t">{title || tr('Sin título')}</div><div class="yp-st">{tr("0 vistas · hace un momento")}</div><div class="yp-ch"><Avatar name={channel} size={20} />{channel}</div></div></div>;
-  return <div class={'yp ' + mode}><div class="yp-th">{img}<span class="yp-dur">10:00</span></div><div class="yp-row"><Avatar name={channel} size={mode === 'mobile' ? 30 : 36} /><div><div class="yp-t">{title || tr('Sin título')}</div>{meta}</div></div></div>;
+function YTCard({ mode, title, thumb, info }) {
+  if (mode === 'shorts') return <YTShorts title={title} thumb={thumb} info={info} />;
+  const img = thumb ? <img src={thumb} /> : <div class="yp-noimg">{tr("Sin miniatura")}</div>, dur = info.dur || '10:00';
+  const stat = viewsTxt(info.views) + ' · ' + (info.ago || tr('hace un momento'));
+  if (mode === 'search') return <div class="yp search"><div class="yp-th">{img}<span class="yp-dur">{dur}</span></div><div class="yp-info"><div class="yp-t">{title || tr('Sin título')}</div><div class="yp-st">{stat}</div><div class="yp-ch"><ChAv info={info} size={20} />{info.channel}</div></div></div>;
+  return <div class={'yp ' + mode}><div class="yp-th">{img}<span class="yp-dur">{dur}</span></div><div class="yp-row"><ChAv info={info} size={mode === 'mobile' ? 30 : 36} /><div><div class="yp-t">{title || tr('Sin título')}</div><div class="yp-ch">{info.channel}</div><div class="yp-st">{stat}</div></div></div></div>;
+}
+// Datos del editor de la vista previa: un campo por dato; vacío = automático.
+function YTInfoEditor({ st, row, meta, setMeta, live, chan, busy, err, fetchVideo, linkCands }) {
+  const s = st.S.config.settings, ed = meta.ytEdit || {}, canMeta = st.can('editPages') && !row.tmp, hasKey = !!s.ytKey;
+  const [vurl, setVurl] = useState(meta.ytVideo || ''), [curl, setCurl] = useState(''), [cbusy, setCbusy] = useState(false), [cerr, setCerr] = useState('');
+  const set = (k, v) => setMeta({ ytEdit: { ...ed, [k]: v } });
+  const F = (k, label, ph) => <label class="ype-f"><span>{label}</span><input disabled={!canMeta} value={ed[k] || ''} placeholder={ph} onInput={e => set(k, e.target.value)} /></label>;
+  const linkChannel = async () => { setCbusy(true); setCerr(''); try { const c = await st.ui.ytChannel(curl.trim(), s.ytKey); if (!c || !c.name) throw new Error(tr('No encontré ese canal. Pega el enlace de tu canal (youtube.com/@…) o su @usuario.')); s.ytChannel = c; await st.saveConfig(); setCurl(''); } catch (e) { setCerr(String(e.message || e)); } setCbusy(false); };
+  return <div class="ype">
+    <div class="ype-sec"><b>{tr('Video publicado')}</b><span class="muted sm">{tr('Si el video ya está en YouTube, pega su enlace y se traen las vistas, la fecha, la duración, el título y la miniatura reales.')}</span>
+      <div class="lrow0"><input class="grow" disabled={!canMeta} placeholder="https://youtu.be/…" value={vurl} onInput={e => setVurl(e.target.value)} onKeyDown={e => e.key === 'Enter' && ytId(vurl) && (setMeta({ ytVideo: vurl.trim() }), fetchVideo(vurl.trim(), true))} />
+        <button class="btn primary" disabled={!canMeta || !ytId(vurl) || busy} onClick={() => { setMeta({ ytVideo: vurl.trim() }); fetchVideo(vurl.trim(), true); }}>{busy ? tr('Trayendo…') : meta.ytVideo && meta.ytVideo === vurl.trim() ? tr('Actualizar') : tr('Traer datos')}</button>
+        {meta.ytVideo && canMeta && <button class="btn ghost" onClick={() => { setVurl(''); setMeta({ ytVideo: '', ytLive: null }); }}>{tr('Desvincular')}</button>}</div>
+      {linkCands.length > 0 && !meta.ytVideo && <div class="ype-cands"><span class="muted sm">{tr('Enlaces de YouTube en esta fila:')}</span>{linkCands.map(u => <button class="mini" onClick={() => { setVurl(u); setMeta({ ytVideo: u }); fetchVideo(u, true); }}>{u.replace(/^https?:\/\/(www\.)?/, '').slice(0, 34)}</button>)}</div>}
+      {!hasKey && <span class="ype-warn">{tr('Sin clave de la API de YouTube solo se trae el título y el canal. Agrega tu clave en Ajustes → YouTube para ver también vistas, fecha y duración.')}</span>}
+      {err && <span class="ype-err">{err}</span>}
+      {live && live.title && <div class="ype-live"><span class="muted sm">{tr('En YouTube ahora:')}</span><b>{live.title}</b>{live.title !== row.v[s.titleCol] && st.canEditCol(s.titleCol) && <button class="mini" onClick={() => st.setCell(row.tab, row.id, s.titleCol, live.title)}>{tr('Poner este título en el Sheet')}</button>}</div>}</div>
+    <div class="ype-sec"><b>{tr('Canal del proyecto')}</b><span class="muted sm">{tr('Nombre y foto que usan todas las vistas previas de este proyecto (lo ve todo el equipo).')}</span>
+      {chan && chan.name ? <div class="ype-ch">{chan.avatar ? <img class="yp-av" src={chan.avatar} style={{ width: '32px', height: '32px' }} alt="" /> : <Avatar name={chan.name} size={32} />}<div class="grow"><b>{chan.name}</b><span class="muted sm">{[chan.handle, chan.subs ? tr('{n} suscriptores', { n: compact(chan.subs) }) : ''].filter(Boolean).join(' · ')}</span></div>
+        {st.can('admin') && <button class="mini ghost" onClick={() => { s.ytChannel = null; st.saveConfig(); }}>{tr('Quitar')}</button>}</div>
+        : st.can('admin') ? <div class="lrow0"><input class="grow" placeholder={tr('Enlace de tu canal o @usuario')} value={curl} onInput={e => setCurl(e.target.value)} onKeyDown={e => e.key === 'Enter' && curl.trim() && hasKey && linkChannel()} /><button class="btn" disabled={!curl.trim() || cbusy || !hasKey} title={hasKey ? '' : tr('Necesita la clave de la API de YouTube (Ajustes → YouTube)')} onClick={linkChannel}>{cbusy ? tr('Buscando…') : tr('Vincular canal')}</button></div> : <span class="muted sm">{tr('Solo quien administra el proyecto puede vincular el canal.')}</span>}
+      {cerr && <span class="ype-err">{cerr}</span>}</div>
+    <div class="ype-sec"><b>{tr('Escribir a mano (solo esta página)')}</b><span class="muted sm">{tr('Lo que escribas aquí tiene prioridad. Déjalo vacío para usar los datos automáticos.')}</span>
+      <div class="ype-grid">{F('channel', tr('Nombre del canal'), (live && live.channel) || (chan && chan.name) || tr('Tu canal'))}{F('views', tr('Vistas'), (live && live.views) || '12500')}{F('ago', tr('Publicado'), (live && live.published && ytAgo(live.published)) || tr('hace 2 días'))}{F('dur', tr('Duración'), (live && live.dur) || '12:34')}{F('avatar', tr('Foto del canal (enlace)'), 'https://…')}</div>
+      {Object.values(ed).some(Boolean) && canMeta && <button class="mini ghost" onClick={() => setMeta({ ytEdit: {} })}>{tr('Borrar lo escrito a mano')}</button>}</div>
+  </div>;
 }
 // Imágenes que hay dentro de las notas de la página (markdown ![](url) o <img src>), para usarlas como miniatura.
 const pageImages = md => { const out = []; String(md || '').replace(/!\[[^\]]*\]\(\s*<?([^)\s>]+)>?[^)]*\)|<img[^>]+src=["']([^"']+)["']/g, (_, a, b) => { const u = a || b; if (u && !out.includes(u)) out.push(u); return _; }); return out; };
 const thumbOf = u => (u ? imgSrc(u) || (/^(https?:|data:image|file:|demo\/)/.test(u) ? u : '') : '');
 function YTPreview({ st, row, meta, setMeta }) {
   const S = st.S, s = S.config.settings, [mode, setMode] = useState(/short/i.test(row.tab || '') ? 'shorts' : 'home'), [cmp, setCmp] = useState(false), [paste, setPaste] = useState(false), [many, setMany] = useState('');
-  const canal = Object.keys(row.v).find(c => /^(canal|channel)$/i.test(c)); const channel = (canal && row.v[canal]) || S.title || tr('Tu canal');
+  const canal = Object.keys(row.v).find(c => /^(canal|channel)$/i.test(c)), chan = s.ytChannel || null, live = meta.ytLive || null, ed = meta.ytEdit || {};
+  const [edit, setEdit] = useState(false), [busy, setBusy] = useState(false), [ferr, setFerr] = useState('');
+  const pick = (...xs) => xs.find(x => x !== undefined && x !== null && String(x).trim() !== '');
+  const info = { channel: pick(ed.channel, live && live.channel, chan && chan.name, canal && row.v[canal], S.title, tr('Tu canal')), avatar: pick(ed.avatar, live && live.avatar, chan && chan.avatar, ''), handle: pick(live && live.handle, chan && chan.handle, ''),
+    views: pick(ed.views, live && live.views, ''), ago: pick(ed.ago, live && live.published && ytAgo(live.published), ''), dur: pick(ed.dur, live && live.dur, ''), likes: live && live.likes, comments: live && live.comments };
+  const channel = info.channel;
+  // Enlaces de YouTube que ya hay en la fila (por ejemplo la columna del video publicado).
+  const linkCands = [...new Set(Object.keys(row.v).filter(c => st.type(c) === 'url').flatMap(c => urls(row.v[c])).filter(ytId))].slice(0, 4);
+  const fetchVideo = async (u, force) => { if (!ytId(u)) return; setBusy(true); setFerr(''); try { const d = await st.ui.ytVideo(u, s.ytKey); if (!d || (!d.title && !d.channel)) throw new Error(tr('No pude traer ese video. ¿Es público y el enlace está completo?')); setMeta({ ytVideo: u, ytLive: { ...d, at: new Date().toISOString() } }); } catch (e) { setFerr(String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')); } setBusy(false); };
+  // Si hay video enlazado, se refresca solo al abrir la página (como mucho cada 30 min) para ver las vistas al día.
+  useEffect(() => { if (meta.ytVideo && st.can('editPages') && (!live || Date.now() - Date.parse(live.at || 0) > 30 * 60 * 1000)) fetchVideo(meta.ytVideo); }, [row.id]);
   const title = row.v[s.titleCol] || '', n = [...title].length;
   // Miniaturas posibles: la columna de imagen y las imágenes subidas a las notas. La elegida se recuerda por página.
   const colImg = s.imageCol ? (urls(row.v[s.imageCol])[0] || String(row.v[s.imageCol] || '').trim()) : '';
-  const cands = [...new Set([colImg, ...pageImages((S.pages[row.id] || {}).md), ...(meta.ytExtra || []), meta.ytThumb].filter(u => u && thumbOf(u)))];
-  const picked = meta.ytThumb && cands.includes(meta.ytThumb) ? meta.ytThumb : cands[0] || '', thumb = thumbOf(picked);
+  const cands = [...new Set([colImg, ...pageImages((S.pages[row.id] || {}).md), ...(meta.ytExtra || []), live && live.thumb, meta.ytThumb].filter(u => u && thumbOf(u)))];
+  const picked = meta.ytThumb && cands.includes(meta.ytThumb) ? meta.ytThumb : (meta.ytVideo && live && live.thumb) || cands[0] || '', thumb = thumbOf(picked);
   const variants = meta.variants || [], canEd = st.canEditCol(s.titleCol), canMeta = st.can('editPages') && !row.tmp;
   // Minimizado o abierto: se recuerda en esta computadora para todas las páginas.
   const [open, setOpen] = useState(() => { try { return localStorage.getItem('yt-preview-open') !== '0'; } catch { return true; } });
@@ -81,22 +125,25 @@ function YTPreview({ st, row, meta, setMeta }) {
   const addMany = () => { const ls = many.split('\n').map(x => x.trim()).filter(Boolean).filter(x => x !== title && !variants.some(v => v.title === x)); if (ls.length) setMeta({ variants: [...variants, ...ls.map(t => ({ title: t, thumb: '' }))].slice(0, 12) }); setMany(''); };
   const lim = mode === 'shorts' ? 40 : 70, cnt = t => { const k = [...(t || '')].length; return <span class={'yp-n' + (k > 100 ? ' yp-n-b' : k > lim ? ' yp-n-w' : '')}>{k}/100</span>; };
   if (!open) return <div class="ytprev closed"><div class="yp-h yp-toggle" onClick={toggle} title={tr("Mostrar")}><span class="yp-chev">▸</span><h4 class="sec0">{tr("Vista previa en YouTube")}</h4><span class="sp" /><span class="muted sm">{tr('{n}/100 caracteres', { n })}</span></div></div>;
-  const picker = (cur, onPick, small) => <div class={'yp-pick' + (small ? ' sm' : '')}>{cands.map(u => <button class={'yp-pt' + (u === cur ? ' on' : '')} title={u === colImg ? tr('Miniatura de la columna «{c}»', { c: s.imageCol }) : tr('Imagen de las notas')} onClick={() => onPick(u)}><img src={thumbOf(u)} loading="lazy" />{u === colImg && <span class="yp-pt-tag">{tr('Columna')}</span>}</button>)}
+  const picker = (cur, onPick, small) => <div class={'yp-pick' + (small ? ' sm' : '')}>{cands.map(u => <button class={'yp-pt' + (u === cur ? ' on' : '')} title={u === colImg ? tr('Miniatura de la columna «{c}»', { c: s.imageCol }) : live && u === live.thumb ? tr('Miniatura actual en YouTube') : tr('Imagen de las notas')} onClick={() => onPick(u)}><img src={thumbOf(u)} loading="lazy" />{u === colImg ? <span class="yp-pt-tag">{tr('Columna')}</span> : live && u === live.thumb ? <span class="yp-pt-tag yt">YouTube</span> : null}</button>)}
     {!small && canMeta && st.ui.canUpload && <button class="yp-pt add" title={tr("Subir una imagen para probarla como miniatura")} onClick={async () => { const u = await st.ui.uploadPick(); if (u) setMeta({ ytThumb: u, ytExtra: [...(meta.ytExtra || []), u] }); }}><Ic n="plus" s={16} /><span>{tr('Subir')}</span></button>}
     {!small && canMeta && <button class="yp-pt add" title={tr("Pegar el enlace de una imagen")} onClick={() => setPaste(!paste)}><Ic n="link" s={15} /><span>{tr('Enlace')}</span></button>}</div>;
   return <div class="ytprev"><div class="yp-h"><span class="yp-toggle" onClick={toggle} title={tr("Minimizar")}><span class="yp-chev">▾</span><h4 class="sec0">{tr("Vista previa en YouTube")}</h4></span><span class="sp" />
     <div class="seg sm-seg">{[['home', tr('Portada')], ['mobile', tr('Celular')], ['search', tr('Búsqueda')], ['shorts', 'Shorts']].map(([k, l]) => <button class={mode === k ? 'on' : ''} onClick={() => setMode(k)}>{l}</button>)}</div>
+    <button class={'mini' + (edit ? ' primary' : '')} onClick={() => setEdit(!edit)} title={tr("Canal, vistas, fecha, duración o traer los datos reales del video")}><Ic n="edit" s={13} />{tr('Datos')}</button>
     <button class={'mini' + (cmp ? ' primary' : '')} onClick={() => setCmp(!cmp)} title={tr("Compara varios títulos lado a lado")}>{tr('Probar títulos')} ({variants.length + 1})</button></div>
+    {meta.ytVideo && live && <div class="yp-linked"><Ic n="link" s={12} />{tr('Vinculado a YouTube')}{busy ? ' · ' + tr('actualizando…') : live.at ? ' · ' + tr('actualizado {t}', { t: ago(live.at) }) : ''}</div>}
+    {edit && <YTInfoEditor st={st} row={row} meta={meta} setMeta={setMeta} live={live} chan={chan} busy={busy} err={ferr} fetchVideo={fetchVideo} linkCands={linkCands} />}
     <div class={'yp-count' + (n > 100 ? ' bad' : n > lim ? ' warn' : '')}>{tr('{n}/100 caracteres', { n })}{n > 100 ? tr(' · YouTube no permite más de 100') : mode === 'shorts' ? (n > 40 ? tr(' · en el estante de Shorts se corta alrededor del carácter 40') : tr(' · se lee completo')) + tr(' · la miniatura se recorta al centro en vertical (9:16)') : n > 70 ? tr(' · en la portada se corta alrededor del carácter 70') : tr(' · se lee completo en la portada')}</div>
     <div class="yp-thumbs"><span class="yp-tl">{tr('Miniatura')}</span>{cands.length ? picker(picked, u => setMeta({ ytThumb: u })) : <span class="muted sm grow">{tr('Sube imágenes a las notas de arriba (o a la columna de miniatura) y elige aquí cuál se ve en la vista previa.')}</span>}
       {!cands.length && canMeta && st.ui.canUpload && <button class="mini" onClick={async () => { const u = await st.ui.uploadPick(); if (u) setMeta({ ytThumb: u, ytExtra: [...(meta.ytExtra || []), u] }); }}><Ic n="plus" s={13} />{tr('Subir')}</button>}
       {picked && s.imageCol && picked !== colImg && st.canEditCol(s.imageCol) && <button class="mini ghost" title={tr('Guardar esta imagen en la columna «{c}» del Sheet', { c: s.imageCol })} onClick={() => st.setCell(row.tab, row.id, s.imageCol, picked)}>{tr('Usar como miniatura oficial')}</button>}</div>
     {paste && <div class="lrow0 yp-paste"><input autoFocus placeholder={tr("Pega el enlace de una imagen (web, Drive o YouTube)…")} onKeyDown={e => { const v = e.target.value.trim(); if (e.key === 'Enter' && v) { setMeta({ ytThumb: v, ytExtra: [...(meta.ytExtra || []), v] }); setPaste(false); } if (e.key === 'Escape') setPaste(false); }} /></div>}
-    {!cmp && <div class="yp-stage"><YTCard mode={mode} title={title} thumb={thumb} channel={channel} /></div>}
+    {!cmp && <div class="yp-stage"><YTCard mode={mode} title={title} thumb={thumb} info={info} /></div>}
     {cmp && <div class={'yp-cmp m-' + mode}>
-      <div class="yp-var cur"><div class="yp-lab"><b>{tr("Actual")}</b>{cnt(title)}</div><YTCard mode={mode} title={title} thumb={thumb} channel={channel} /></div>
+      <div class="yp-var cur"><div class="yp-lab"><b>{tr("Actual")}</b>{cnt(title)}</div><YTCard mode={mode} title={title} thumb={thumb} info={info} /></div>
       {variants.map((v, i) => <div class="yp-var"><div class="yp-lab"><b>{tr('Opción {n}', { n: i + 1 })}</b>{cnt(v.title)}<span class="sp" />{canEd && <button class="mini" onClick={() => useV(i)} title={tr("Poner este título en el Sheet (el actual queda como opción)")}>{tr("Usar esta")}</button>}{canMeta && <button class="icon" title={tr("Quitar")} onClick={() => setMeta({ variants: variants.filter((_, j) => j !== i) })}><Ic n="x" s={14} /></button>}</div>
-        <YTCard mode={mode} title={v.title} thumb={thumbOf(v.thumb) || thumb} channel={channel} />
+        <YTCard mode={mode} title={v.title} thumb={thumbOf(v.thumb) || thumb} info={info} />
         <textarea class="yp-tin" rows={1} disabled={!canMeta} placeholder={tr("Escribe otro título para probar…")} value={v.title} onInput={e => setV(i, { title: e.target.value.replace(/\n/g, ' ') })} />
         {cands.length > 1 && <div class="yp-vth"><span class="muted sm">{tr('Miniatura:')}</span>{picker(v.thumb || picked, u => setV(i, { thumb: u === picked ? '' : u }), true)}</div>}</div>)}
       {canMeta && variants.length < 12 && <div class="yp-add"><b>{tr('Agregar títulos para probar')}</b><textarea rows={4} placeholder={tr("Escribe uno o pega varios, uno por línea")} value={many} onInput={e => setMany(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); addMany(); } }} /><div class="lrow0"><button class="mini primary" disabled={!many.trim()} onClick={addMany}><Ic n="plus" s={13} />{tr('Agregar')}</button><span class="muted sm">Ctrl+Enter</span></div></div>}</div>}

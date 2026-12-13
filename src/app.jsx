@@ -8,7 +8,7 @@ import { urls, ytId, imgSrc, fmtDate, fmtMonth, norm, newId, isISO } from './uti
 import { clickOpensPage, setClickOpensPage, alertPrefs, setAlertPrefs, native, LS, ICON, DONE, iso, Avatar, copyText, Ic, ago, Empty } from './shared.jsx';
 import { TableView, BulkBar } from './table.jsx';
 import { KanbanView, GalleryView, CalendarView, defaultCardProps } from './views.jsx';
-import { RowPage, HistList } from './page.jsx';
+import { RowPage, HistList, isoDur } from './page.jsx';
 import { AutomationList } from './auto.jsx';
 import { CHANGES } from './changelog.js';
 import { Inbox, inboxItems } from './inbox.jsx';
@@ -796,6 +796,18 @@ function App() {
       relogin: async () => { try { const u = await native.login(null); if (u) { s.S.authExpired = false; s.S.readOnly = false; s.emit(); s.toast(tr('Sesión renovada')); if (s.S.status === 'error') s.init(); else s.refresh(); } } catch (e) { s.toast(tr('No se pudo iniciar sesión: ') + String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), 'error'); } },
       open: u => { if (/^https?:\/\//.test(u || '')) native ? native.open(u) : window.open(u, '_blank'); }, canUpload: !!native && !demo,
       upload: async (row, col) => { const u = await s.ui.uploadPick(); if (u) s.setCell(row.tab, row.id, col, u); },
+      // Datos reales de un video: con clave de la API (vistas, fecha, duración, me gusta, foto del canal); sin clave, solo título, canal y miniatura (oEmbed).
+      ytVideo: async (u, key) => { const id = ytId(u); if (!id) return null; const get = x => native ? native.json(x) : fetch(x).then(async r => { const d = await r.json(); if (!r.ok) throw new Error((d.error && d.error.message) || ('HTTP ' + r.status)); return d; });
+        if (!key) { const d = await get('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id)); return { title: d.title, channel: d.author_name, thumb: d.thumbnail_url || '' }; }
+        const d = await get(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails&id=${id}&key=${encodeURIComponent(key)}`), v = d.items && d.items[0]; if (!v) throw new Error(tr('YouTube no encontró ese video (¿es privado o el enlace está mal?).'));
+        const th = v.snippet.thumbnails || {}, out = { title: v.snippet.title, channel: v.snippet.channelTitle, channelId: v.snippet.channelId, published: v.snippet.publishedAt, views: v.statistics.viewCount, likes: v.statistics.likeCount, comments: v.statistics.commentCount, dur: isoDur(v.contentDetails.duration), thumb: (th.maxres || th.standard || th.high || th.medium || {}).url || '' };
+        try { const c = await get(`https://www.googleapis.com/youtube/v3/channels?part=snippet&id=${v.snippet.channelId}&key=${encodeURIComponent(key)}`), ch = c.items && c.items[0]; if (ch) { out.avatar = (ch.snippet.thumbnails.default || {}).url || ''; out.handle = ch.snippet.customUrl || ''; } } catch { }
+        return out; },
+      // Canal por enlace (youtube.com/@usuario, /channel/UC…) o @usuario. Necesita clave.
+      ytChannel: async (q, key) => { if (!key) throw new Error(tr('Necesita la clave de la API de YouTube (Ajustes → YouTube)')); const get = x => native ? native.json(x) : fetch(x).then(async r => { const d = await r.json(); if (!r.ok) throw new Error((d.error && d.error.message) || ('HTTP ' + r.status)); return d; });
+        q = String(q || '').trim(); const idm = /channel\/(UC[\w-]{20,})/.exec(q) || /^(UC[\w-]{20,})$/.exec(q), hm = /@([\w.\-·]+)/.exec(q); const by = idm ? 'id=' + idm[1] : 'forHandle=' + encodeURIComponent('@' + (hm ? hm[1] : q.replace(/^https?:\/\/(www\.)?youtube\.com\//, '').replace(/[/?].*$/, '')));
+        const d = await get(`https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&${by}&key=${encodeURIComponent(key)}`), ch = d.items && d.items[0]; if (!ch) return null;
+        return { id: ch.id, name: ch.snippet.title, handle: ch.snippet.customUrl || '', avatar: (ch.snippet.thumbnails.default || {}).url || '', subs: ch.statistics && !ch.statistics.hiddenSubscriberCount ? ch.statistics.subscriberCount : '' }; },
       yt: async (u, key) => { try { const get = x => native ? native.json(x) : fetch(x).then(r => r.json()); const d = await get('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent(u)); const out = { title: d.title, author: d.author_name }; if (key) { try { const v = await get(`https://www.googleapis.com/youtube/v3/videos?part=statistics&id=${ytId(u)}&key=${encodeURIComponent(key)}`); out.views = v.items?.[0]?.statistics?.viewCount; } catch { } } return out; } catch { return {}; } },
     };
     s.init().then(() => { if (!demo && s.S.title) { const p = projects.find(p => p.id === cur); if (p && p.name !== s.S.title) setProjects(projects.map(x => x === p ? { ...x, name: s.S.title } : x)); } if (demo && !s.S.prepared) s.prepare(); });
