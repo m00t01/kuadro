@@ -337,3 +337,24 @@ test('automatizaciones por fecha: dos computadoras a la vez, los avisos salen un
   const again = await Promise.all([A.st.runDateAutomationsShared({ jitter: 0, settle: 10 }), B.st.runDateAutomationsShared({ jitter: 0, settle: 10 })]);
   assert.deepEqual(again, [0, 0]); await A.st.refresh(); assert.ok(!A.S.config.autoLease);
 });
+
+test('YouTube → pestaña: agrega al final solo los que faltan, con estado Publicado, sin duplicar entre dos computadoras', async () => {
+  const A = await ready(); const tab = 'ROBLOX', n0 = A.S.tabs[tab].rows.length;
+  // una fila ya tiene el enlace de un short (puesto a mano)
+  const r0 = A.S.tabs[tab].rows[5]; await A.st.setCell(tab, r0.id, 'Referencia', 'https://youtube.com/shorts/AAAAAAAAAA1'); await A.st.idle();
+  const vids = ['AAAAAAAAAA4', 'AAAAAAAAAA3', 'AAAAAAAAAA2', 'AAAAAAAAAA1'].map((id, i) => ({ id, title: 'Short ' + id.slice(-1), url: 'https://www.youtube.com/shorts/' + id, thumb: 'https://i.ytimg.com/vi/' + id + '/hq.jpg', published: `2026-12-1${4 - i}T10:00:00Z` }));
+  let calls = 0; const fetchList = async (c, known) => { calls++; return vids; };
+  await A.st.setYtSync(tab, { kind: 'shorts', channel: { id: 'UCxxxxxxxxxxxxxxxxxxxxxx', name: 'Ami' }, linkCol: 'Referencia', thumbCol: 'Archivo Miniatura', statusCol: 'Estado', statusVal: 'Publicado', dateCol: 'Fecha', setDate: true, every: 30 }); await A.st.idle();
+  const B = await boot({ email: 'ana@example.com', name: 'Ana' }, null, A.api); A.S.config.users = [...(A.S.config.users || []), { email: 'ana@example.com', name: 'Ana', roleId: 'admin', overrides: {} }]; await A.st.saveConfig(); await A.st.idle(); await B.st.refresh();
+  const [ra, rb] = await Promise.all([A.st.ytSync(tab, fetchList, { jitter: 0, settle: 30 }), B.st.ytSync(tab, fetchList, { jitter: 0, settle: 30 })]);
+  await A.st.idle(); await B.st.idle(); await A.st.refresh();
+  assert.equal((ra.added || 0) + (rb.added || 0), 3, JSON.stringify([ra, rb]));
+  const rows = A.S.tabs[tab].rows; assert.equal(rows.length, n0 + 3);
+  assert.deepEqual(rows.slice(-3).map(r => r.v['Título del Video']), ['Short 2', 'Short 3', 'Short 4'], 'oldest first, newest at the very end');
+  const last = rows.at(-1); assert.equal(last.v['Estado'], 'Publicado'); assert.equal(last.v['Referencia'], 'https://www.youtube.com/shorts/AAAAAAAAAA4'); assert.equal(last.v['Archivo Miniatura'], 'https://i.ytimg.com/vi/AAAAAAAAAA4/hq.jpg'); assert.equal(last.v['Fecha'], '2026-12-14');
+  assert.equal(new Set(rows.map(r => r.v['#'])).size, rows.length, 'auto numbers stay unique');
+  // borrar una fila traída no la vuelve a traer
+  await A.st.deleteRow(tab, last.id); await A.st.idle();
+  const again = await A.st.ytSync(tab, fetchList, { jitter: 0, settle: 10 }); await A.st.idle(); assert.equal(again.added, 0); assert.equal(A.S.tabs[tab].rows.length, n0 + 2);
+  assert.ok(!(A.S.config.leases || {})['yt:' + tab], 'lease released');
+});

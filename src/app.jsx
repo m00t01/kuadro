@@ -212,6 +212,47 @@ function YTSettings({ st }) {
     <p class="hint">{tr("La clave se guarda en la configuración del proyecto (en una pestaña oculta de tu Sheet), así que la usan todos en tu equipo. Quien tenga acceso de edición al Sheet podría verla; si te preocupa, en Google Cloud puedes limitarla solo a «YouTube Data API v3».")}</p>
   </div>;
 }
+// Conectar una pestaña con un canal de YouTube: qué traer (videos, Shorts o directos) y en qué columnas ponerlo.
+const YT_KINDS = () => [['videos', tr('Videos')], ['shorts', 'Shorts'], ['lives', tr('Directos')]];
+function YTSyncSetup({ st, tab, onClose, onRun }) {
+  const S = st.S, s = S.config.settings, T = S.tabs[tab], cols = T.header.filter(h => h && h !== 'ID' && st.type(h) !== 'auto' && h !== st.folderCol?.()), cur = st.ytSyncOf(tab) || {};
+  const pickCol = (re, ty) => cols.find(c => re.test(c) && (!ty || st.type(c) === ty)) || '';
+  const okSel = c => c && T.header.includes(c) ? c : '';
+  const [cfg, setCfg] = useState(() => {
+    const statusCol = cur.statusCol ?? okSel(s.groupCol), opts = (S.config.schema[statusCol] || {}).options || [];
+    return { kind: cur.kind || (/short/i.test(tab) ? 'shorts' : /direct|live|stream/i.test(tab) ? 'lives' : 'videos'), channel: cur.channel || s.ytChannel || null,
+      linkCol: cur.linkCol ?? (pickCol(/link|enlace|url|video|youtube|short/i, 'url') || cols.find(c => st.type(c) === 'url') || ''), thumbCol: cur.thumbCol ?? okSel(s.imageCol),
+      statusCol, statusVal: cur.statusVal ?? ((opts.find(o => /publicad|published|subido|uploaded/i.test(o.v)) || {}).v || (LANG === 'es' ? 'Publicado' : 'Published')),
+      dateCol: cur.dateCol ?? okSel(s.dateCol), setDate: cur.setDate ?? !!okSel(s.dateCol), folder: cur.folder || '', every: cur.every ?? 30 }; });
+  const [q, setQ] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const set = p => setCfg({ ...cfg, ...p }), opts = (S.config.schema[cfg.statusCol] || {}).options || [], folders = st.foldersOf(tab), hasKey = !!s.ytKey;
+  const find = async () => { setBusy(true); setErr(''); try { const c = await st.ui.ytChannel(q.trim(), s.ytKey); if (!c) throw new Error(tr('No encontré ese canal. Pega el enlace de tu canal (youtube.com/@…) o su @usuario.')); set({ channel: c }); setQ(''); } catch (e) { setErr(String(e.message || e)); } setBusy(false); };
+  const save = async run => { const prev = st.ytSyncOf(tab) || {}; await st.setYtSync(tab, { ...prev, ...cfg }); onClose(); if (run) onRun(tab, true); };
+  const ColSel = ({ k, ty, none }) => <select value={cfg[k]} onChange={e => set({ [k]: e.target.value })}><option value="">{none}</option>{cols.filter(c => !ty || ty.includes(st.type(c)) || c === cfg[k]).map(c => <option value={c}>{c}</option>)}</select>;
+  return <Modal title={tr('YouTube → «{t}»', { t: tab })} cls="ytsync-m" onClose={onClose}>
+    <p class="hint">{tr('Kuadro revisa tu canal y agrega al final de esta pestaña los videos que todavía no estén (compara por el enlace), con su título, miniatura y enlace. Las filas que ya tienes no se tocan, y un video que ya se trajo no se vuelve a agregar aunque borres su fila.')}</p>
+    {!hasKey && <div class="warn">{tr('Primero agrega tu clave de la API de YouTube en Ajustes → YouTube.')}</div>}
+    <div class="yss">
+      <label class="f">{tr('Canal')}{cfg.channel ? <div class="ype-ch">{cfg.channel.avatar ? <img class="yp-av" src={cfg.channel.avatar} style={{ width: '32px', height: '32px' }} alt="" /> : <Avatar name={cfg.channel.name} size={32} />}<div class="grow"><b>{cfg.channel.name}</b><span class="muted sm">{cfg.channel.handle}</span></div><button class="mini ghost" onClick={() => set({ channel: null })}>{tr('Cambiar')}</button></div>
+        : <div class="lrow0"><input class="grow" placeholder={tr('Enlace de tu canal o @usuario')} value={q} onInput={e => setQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && q.trim() && hasKey && find()} /><button class="btn" disabled={!q.trim() || busy || !hasKey} onClick={find}>{busy ? tr('Buscando…') : tr('Buscar')}</button></div>}</label>
+      {err && <div class="ype-err">{err}</div>}
+      <label class="f">{tr('Qué traer')}<div class="seg">{YT_KINDS().map(([k, l]) => <button class={cfg.kind === k ? 'on' : ''} onClick={() => set({ kind: k })}>{l}</button>)}</div><span class="hint">{tr('Para tener videos, Shorts y directos por separado, conecta cada uno en su propia pestaña.')}</span></label>
+      <div class="yss-grid">
+        <label class="f">{tr('Enlace del video en')}<ColSel k="linkCol" ty={['url', 'text']} none={tr('(elige una columna)')} /></label>
+        <label class="f">{tr('Miniatura en')}<ColSel k="thumbCol" ty={['image', 'url', 'text']} none={tr('(no guardar)')} /></label>
+        <label class="f">{tr('Estado en')}<ColSel k="statusCol" ty={['select']} none={tr('(no poner estado)')} /></label>
+        {cfg.statusCol && <label class="f">{tr('Valor del estado')}<select value={cfg.statusVal} onChange={e => set({ statusVal: e.target.value })}>{[...new Set([cfg.statusVal, ...opts.map(o => o.v)])].filter(Boolean).map(v => <option value={v}>{v}</option>)}</select></label>}
+        <label class="f">{tr('Fecha de publicación en')}<ColSel k="dateCol" ty={['date']} none={tr('(no poner fecha)')} /></label>
+        {folders.length > 0 && <label class="f">{tr('Meter en la carpeta')}<select value={cfg.folder} onChange={e => set({ folder: e.target.value })}><option value="">{tr('(ninguna, quedan al final)')}</option>{folders.map(f => <option>{f.name}</option>)}</select></label>}
+        <label class="f">{tr('Revisar el canal')}<select value={String(cfg.every)} onChange={e => set({ every: Number(e.target.value) })}><option value="30">{tr('Cada 30 minutos')}</option><option value="60">{tr('Cada hora')}</option><option value="0">{tr('Solo a mano')}</option></select><span class="hint">{tr('Mientras estás en esta pestaña, y siempre al entrar a ella si pasaron más de 10 minutos. También con el botón «Actualizar».')}</span></label>
+      </div>
+      {!cfg.linkCol && <div class="ype-warn">{tr('Elige la columna del enlace: es la que Kuadro usa para saber qué videos ya tienes.')}</div>}
+    </div>
+    <div class="lrow0 yss-f">{cur.kind && <button class="btn danger" onClick={async () => { await st.setYtSync(tab, null); onClose(); }}>{tr('Desconectar')}</button>}<span class="sp" />
+      <button class="btn" onClick={onClose}>{tr('Cancelar')}</button><button class="btn" disabled={!cfg.channel || !cfg.linkCol} onClick={() => save(false)}>{tr('Guardar')}</button>
+      <button class="btn primary" disabled={!cfg.channel || !cfg.linkCol || !hasKey} onClick={() => save(true)}>{tr('Guardar y traer ahora')}</button></div>
+  </Modal>;
+}
 // Colores de fila (clave guardada en el Sheet → color).
 const ROWC = {
   red: { hex: '#e5484d', label: () => tr('Rojo') }, orange: { hex: '#f08c2e', label: () => tr('Naranja') }, yellow: { hex: '#e8c419', label: () => tr('Amarillo') }, green: { hex: '#30a46c', label: () => tr('Verde') },
@@ -425,6 +466,19 @@ function Workspace({ st, name, onHome }) {
   if (S.status === 'loading') return <Skeleton />;
   if (S.status === 'error') return <div class="center"><p>{tr("No se pudo abrir el proyecto.")}</p><p class="muted">{S.error}</p>{S.authExpired && <button class="btn primary" onClick={() => st.ui.relogin()}>{tr("Volver a iniciar sesión con Google")}</button>}<button class="btn" onClick={onHome}>{tr("Volver")}</button></div>;
   const tabs = S.order.filter(t => !st.hiddenTabs().includes(t)), cur = tab !== '*' && tabs.includes(tab) ? tab : '*', s = S.config.settings, name_ = st.myName();
+  // YouTube → pestaña: se actualiza al entrar (si pasaron más de 10 min), cada 30 min o cada hora mientras estás en ella, o con «Actualizar».
+  const [ytSetup, setYtSetup] = useState(null), [ytBusy, setYtBusy] = useState(null), ytBusyRef = useRef(null);
+  const runYt = async (t, manual) => { if (!st.ytSyncOf(t) || ytBusyRef.current) return; ytBusyRef.current = t; setYtBusy(t);
+    try { const r = await st.ytSync(t, (c, known) => st.ui.ytUploads(c, known, S.config.settings.ytKey), manual ? { jitter: 0 } : {});
+      if (manual && r && r.busy) st.toast(tr('Otra computadora del equipo está actualizando esta pestaña; en un momento aparecen los nuevos.'));
+      else if (manual && r && !r.skipped && !r.added) st.toast(tr('YouTube: no hay videos nuevos para «{t}».', { t })); }
+    catch (e) { st.toast(tr('YouTube no respondió: {m}', { m: String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '') }), 'error'); }
+    ytBusyRef.current = null; setYtBusy(null); };
+  const ytOn = cur !== '*' && st.ytSyncOf(cur);
+  useEffect(() => { if (!ytOn || !ytOn.channel || !st.can('addRows')) return; const t = cur, age = () => Date.now() - Date.parse((st.ytSyncOf(t) || {}).last || 0);
+    const t0 = setTimeout(() => { const c = st.ytSyncOf(t); if (c && (age() > 10 * 60000 || (c.every && age() > c.every * 60000))) runYt(t); }, 1500);
+    const iv = setInterval(() => { const c = st.ytSyncOf(t); if (c && c.every && !document.hidden && age() > c.every * 60000) runYt(t); }, 60000);
+    return () => { clearTimeout(t0); clearInterval(iv); }; }, [cur, !!ytOn]);
   const people = [...new Set(S.order.flatMap(t => S.tabs[t].header.filter(h => st.type(h) === 'person')))];
   const baseCols = [...new Set((cur === '*' ? tabs : [cur]).flatMap(t => S.tabs[t].header))].filter(h => h && h !== 'ID' && h !== st.folderCol() && h !== st.colorCol() && !st.hiddenCols().includes(h));
   const ordered = [s.titleCol, ...baseCols.filter(c => c !== s.titleCol)].filter(c => baseCols.includes(c));
@@ -487,6 +541,8 @@ function Workspace({ st, name, onHome }) {
     st.can('manageTabs') && { k: 'tab', label: tr('Nueva pestaña'), kw: 'tab crear', run: () => setNewTab('') },
     ...VIEWS.map(([k, l]) => ({ k: 'v' + k, label: tr('Ir a {x}', { x: l }), kw: 'vista view ' + k, run: () => setView(k) })),
     ...tabs.map(t => ({ k: 't' + t, label: tr('Abrir pestaña «{t}»', { t }), kw: 'pestaña tab ir', run: () => setTab(t) })),
+    ytOn && st.can('addRows') && { k: 'ytsync', label: tr('Actualizar desde YouTube'), hint: ctab, kw: 'youtube sincronizar canal shorts videos directos sync', run: () => runYt(cur, true) },
+    cur !== '*' && st.can('admin') && { k: 'ytsetup', label: ytOn ? tr('YouTube: editar conexión…') : tr('Conectar con un canal de YouTube…'), hint: cur, kw: 'youtube canal conectar shorts videos directos sync', run: () => setYtSetup(cur) },
     { k: 'news', label: tr('Novedades de Kuadro'), kw: 'novedades cambios what is new changelog version', run: () => openWhatsNew() },
     { k: 'inbox', label: tr('Abrir la bandeja'), kw: 'inbox avisos notificaciones', run: () => setInbox(true) },
     { k: 'mine', label: mine ? tr('Ver todo (quitar «Mis tareas»)') : tr('Ver solo mis tareas'), kw: 'mis pendientes my tasks asignado', run: () => setMine(!mine) },
@@ -654,7 +710,7 @@ function Workspace({ st, name, onHome }) {
     <div class="nav-h">{tr("Pestañas")}</div><button class={'nav' + (cur === '*' ? ' on' : '')} onClick={() => setTab('*')}>{tr("Todos")}<span>{st.allRows().length}</span></button>
     {tabs.map(t => renTab && renTab.tab === t ? <TabNameInput key={'r' + t} initial={t} onCancel={() => setRenTab(null)} onSave={v => doRename(t, v)} />
       : <button class={'nav' + (cur === t ? ' on' : '') + (dropTab === t ? ' drop' : '')} onClick={() => setTab(t)} onDblClick={() => st.can('manageTabs') && setRenTab({ tab: t })}
-      onContextMenu={e => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, title: t, items: [{ label: tr('Abrir'), onClick: () => setTab(t) }, st.can('manageTabs') && { label: tr('Renombrar pestaña'), hint: tr('Doble clic'), onClick: () => setRenTab({ tab: t }) }, st.can('manageTabs') && { label: tr('Nueva pestaña con estas columnas'), onClick: () => setNewTab({ like: t }) }, st.can('manageTabs') && 'sep', st.can('manageTabs') && { label: tr('Eliminar pestaña'), danger: true, disabled: tabs.length <= 1, onClick: () => doDeleteTab(t) }] }); }}
+      onContextMenu={e => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, title: t, items: [{ label: tr('Abrir'), onClick: () => setTab(t) }, st.can('manageTabs') && { label: tr('Renombrar pestaña'), hint: tr('Doble clic'), onClick: () => setRenTab({ tab: t }) }, st.can('manageTabs') && { label: tr('Nueva pestaña con estas columnas'), onClick: () => setNewTab({ like: t }) }, st.can('admin') && { label: st.ytSyncOf(t) ? tr('YouTube: editar conexión…') : tr('Conectar con un canal de YouTube…'), onClick: () => setYtSetup(t) }, st.can('manageTabs') && 'sep', st.can('manageTabs') && { label: tr('Eliminar pestaña'), danger: true, disabled: tabs.length <= 1, onClick: () => doDeleteTab(t) }] }); }}
       onDragOver={e => { if (st.can('moveTabs') && e.dataTransfer.types.includes('text/plain')) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (dropTab !== t) setDropTab(t); } }} onDragLeave={() => setDropTab(null)}
       onDrop={e => { e.preventDefault(); setDropTab(null); const [from, id] = e.dataTransfer.getData('text/plain').split('|'); if (id && from !== t) { st.moveRow(from, id, t); if (openId && openId.id === id) setOpenId({ tab: t, id }); } }}>{t}<span>{S.tabs[t].rows.length}</span></button>)}
     {newTab !== null ? <TabNameInput placeholder={tr("Nombre de la pestaña…")} onCancel={() => setNewTab(null)} onSave={doAddTab} /> : st.can('manageTabs') && <button class="nav muted" onClick={() => setNewTab('')}>{tr("+ Nueva pestaña")}</button>}
@@ -694,6 +750,10 @@ function Workspace({ st, name, onHome }) {
       {!S.prepared && <div class="banner">{tr("Este Sheet aún no está preparado para la app: falta la columna ID y las pestañas ocultas de configuración. Mientras tanto es de solo lectura.")}{' '}<button class="btn primary" onClick={() => st.prepare()}>{tr("Preparar este Sheet")}</button></div>}
       {S.authExpired && <div class="banner">{tr("Tu sesión de Google caducó; tus cambios no se guardarán hasta que vuelvas a entrar. ")}<button class="btn primary" onClick={() => st.ui.relogin()}>{tr("Volver a iniciar sesión")}</button></div>}
       {S.readOnly && <div class="banner">{tr("Tu cuenta de Google solo tiene permiso de lectura en este Sheet.")}</div>}
+      {ytOn && <div class={'ytbar' + (ytOn.lastError ? ' err' : '')}><span class="ytb-ic"><Ic n="link" s={13} /></span><span><b>YouTube</b> · {(YT_KINDS().find(k => k[0] === ytOn.kind) || [])[1]} {tr('de')} {(ytOn.channel || {}).name || '?'}</span>
+        <span class="muted sm">{ytBusy === cur ? tr('Buscando videos nuevos…') : ytOn.lastError ? tr('Error: {m}', { m: ytOn.lastError }) : ytOn.last ? tr('Revisado {t}', { t: ago(ytOn.last) }) + (ytOn.lastAdded ? ' · ' + tr(ytOn.lastAdded === 1 ? '1 nuevo' : '{n} nuevos', { n: ytOn.lastAdded }) : '') : tr('Aún no se ha revisado')}{ytOn.every ? ' · ' + tr(ytOn.every >= 60 ? 'cada hora' : 'cada 30 min') : ''}</span><span class="sp" />
+        {st.can('addRows') && <button class="mini" disabled={!!ytBusy} onClick={() => runYt(cur, true)}>{ytBusy === cur ? tr('Actualizando…') : tr('Actualizar')}</button>}
+        {st.can('admin') && <button class="icon" title={tr('Editar conexión')} onClick={() => setYtSetup(cur)}><Ic n="dots" s={15} w={2.4} /></button>}</div>}
       {quick.length > 0 && <div class="qbar"><span class="muted sm">{tr("Filtros rápidos")}</span>{quick.map(q => { const on = quickOn.has(qk(q)), oc = ['select', 'multi'].includes(st.type(q.col)) ? colorOf(st, q.col, q.val) : null;
         return <span class={'qchip' + (on ? ' on' : '')} title={tr('Clic: activar o desactivar · clic derecho: quitar')} onClick={() => setPrefs({ quickOn: on ? [...quickOn].filter(x => x !== qk(q)) : [...quickOn, qk(q)] })} onContextMenu={e => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, title: q.col, items: [{ label: tr('Quitar de filtros rápidos'), onClick: () => unpinQuick(q.col, q.val) }] }); }}>
           {oc && <i class={'dot kb-dot kb-' + oc} />}{q.val === 'true' && st.type(q.col) === 'checkbox' ? q.col + ' ✓' : q.val}<em>{q.col}</em></span>; })}
@@ -711,6 +771,7 @@ function Workspace({ st, name, onHome }) {
       <label class="f">{tr("Tipo")}<select value={addCol.type} onChange={e => setAddCol({ ...addCol, type: e.target.value })}>{Object.entries(TYPES).map(([k, l]) => <option value={k}>{l}</option>)}</select></label>
       {cur !== '*' && tabs.length > 1 && <label class="chk"><input type="checkbox" checked={addCol.all} onChange={e => setAddCol({ ...addCol, all: e.target.checked })} />{tr("Agregar en todas las pestañas")}</label>}
       <div class="row-end"><button class="btn primary" onClick={() => { if (addCol.name.trim()) { st.addColumn(addCol.name, addCol.type, addCol.all || cur === '*' ? S.order : [cur]); setAddCol(null); } }}>{tr("Crear columna")}</button></div></Modal>}
+    {ytSetup && <YTSyncSetup st={st} tab={ytSetup} onClose={() => setYtSetup(null)} onRun={runYt} />}
     {pasteList && <Modal title={tr("Pegar una lista de ideas")} onClose={() => setPasteList(null)}><PasteList st={st} ask={pasteList} tabs={tabs.filter(t => S.tabs[t].idCol >= 0)} onDone={(tab, ids) => { setPasteList(null); if (tab && tab !== cur && cur !== '*') setTab(tab); }} /></Modal>}
       {folderAsk && <Modal title={tr("Nueva carpeta")} onClose={() => setFolderAsk(null)}><FolderForm st={st} ask={folderAsk} onDone={() => { setFolderAsk(null); if (folderAsk.ids && folderAsk.ids.length) setSel(new Set()); }} /></Modal>}
       {tplAsk && <Modal title={tr("Nuevo elemento")} onClose={() => setTplAsk(null)}><div class="lrow click" onClick={() => { create(tplAsk.values, tplAsk.card); setTplAsk(null); }}><b>{tr("En blanco")}</b></div>{S.config.templates.map(t => <div class="lrow click" onClick={() => { create(tplAsk.values, tplAsk.card, t); setTplAsk(null); }}><b>{t.name}</b><span class="muted">{tr("Plantilla")}</span></div>)}</Modal>}
@@ -802,6 +863,17 @@ function App() {
         const d = await get(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails&id=${id}&key=${encodeURIComponent(key)}`), v = d.items && d.items[0]; if (!v) throw new Error(tr('YouTube no encontró ese video (¿es privado o el enlace está mal?).'));
         const th = v.snippet.thumbnails || {}, out = { title: v.snippet.title, channel: v.snippet.channelTitle, channelId: v.snippet.channelId, published: v.snippet.publishedAt, views: v.statistics.viewCount, likes: v.statistics.likeCount, comments: v.statistics.commentCount, dur: isoDur(v.contentDetails.duration), thumb: (th.maxres || th.standard || th.high || th.medium || {}).url || '' };
         try { const c = await get(`https://www.googleapis.com/youtube/v3/channels?part=snippet&id=${v.snippet.channelId}&key=${encodeURIComponent(key)}`), ch = c.items && c.items[0]; if (ch) { out.avatar = (ch.snippet.thumbnails.default || {}).url || ''; out.handle = ch.snippet.customUrl || ''; } } catch { }
+        return out; },
+      // Lista de subidas de un canal, separada en videos, Shorts o directos (listas automáticas de YouTube: UULF, UUSH, UULV).
+      // Del más nuevo al más viejo; deja de pedir páginas cuando encuentra videos que ya están en la pestaña.
+      ytUploads: async (cfg, known, key) => { if (!key) throw new Error(tr('Necesita la clave de la API de YouTube (Ajustes → YouTube)'));
+        const get = x => native ? native.json(x) : fetch(x).then(async r => { const d = await r.json(); if (!r.ok) { const e = new Error((d.error && d.error.message) || ('HTTP ' + r.status)); e.status = r.status; throw e; } return d; });
+        const pre = { videos: 'UULF', shorts: 'UUSH', lives: 'UULV' }[cfg.kind] || 'UULF', pl = pre + String(cfg.channel.id).slice(2), out = []; let page = '', n = 0;
+        do { let d; try { d = await get(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&maxResults=50&playlistId=${pl}${page ? '&pageToken=' + page : ''}&key=${encodeURIComponent(key)}`); }
+          catch (e) { if (e.status === 404 || /playlistNotFound|cannot be found/i.test(e.message)) return out; throw e; }
+          let hit = false; for (const it of d.items || []) { const id = it.contentDetails && it.contentDetails.videoId, sn = it.snippet || {}; if (!id || /^(Private|Deleted) video$/.test(sn.title)) continue; if (known.has(id)) hit = true;
+            const th = sn.thumbnails || {}; out.push({ id, title: sn.title, published: (it.contentDetails.videoPublishedAt || sn.publishedAt || ''), thumb: (th.maxres || th.standard || th.high || th.medium || th.default || {}).url || '', url: cfg.kind === 'shorts' ? 'https://www.youtube.com/shorts/' + id : 'https://www.youtube.com/watch?v=' + id }); }
+          page = d.nextPageToken || ''; n++; if (hit) break; } while (page && n < 40);
         return out; },
       // Canal por enlace (youtube.com/@usuario, /channel/UC…) o @usuario. Necesita clave.
       ytChannel: async (q, key) => { if (!key) throw new Error(tr('Necesita la clave de la API de YouTube (Ajustes → YouTube)')); const get = x => native ? native.json(x) : fetch(x).then(async r => { const d = await r.json(); if (!r.ok) throw new Error((d.error && d.error.message) || ('HTTP ' + r.status)); return d; });

@@ -1,6 +1,17 @@
 // Notas de "Novedades": se muestran una vez después de actualizar. Van dentro de la app (funcionan sin internet).
 // Cada versión: puntos cortos en español y en inglés, lo más importante primero.
 export const CHANGES = [
+  { v: '1.8.0', es: [
+    'Conecta una pestaña con tu canal de YouTube (clic derecho en la pestaña → «Conectar con un canal de YouTube…»): elige si trae videos, Shorts o directos.',
+    'Kuadro agrega al final los que todavía no estén en la pestaña, con título, miniatura, enlace, fecha de publicación y el estado «Publicado». Los que ya pusiste a mano no se duplican.',
+    'Se revisa sola cada 30 minutos o cada hora mientras estás en la pestaña (y al entrar a ella), o con el botón «Actualizar» de la barra de YouTube.',
+    'Un video que ya se trajo no vuelve a aparecer aunque borres su fila, y si varias personas tienen Kuadro abierto, no se duplica.',
+  ], en: [
+    'Connect a tab to your YouTube channel (right-click the tab → “Connect a YouTube channel…”) and choose whether it brings in videos, Shorts or live streams.',
+    'Kuadro adds the ones the tab doesn’t have yet to the end, with title, thumbnail, link, publish date and the “Published” status. The ones you added by hand aren’t duplicated.',
+    'It checks on its own every 30 minutes or every hour while you’re on the tab (and when you open it), or with the “Refresh” button on the YouTube bar.',
+    'A video that was already brought in doesn’t come back even if you delete its row, and nothing is duplicated when several people have Kuadro open.',
+  ] },
   { v: '1.7.4', es: [
     'Vista previa de YouTube → «Datos»: escribe a mano el nombre del canal, las vistas, la fecha, la duración o la foto del canal.',
     'Si el video ya está publicado, pega su enlace y se traen las vistas, la fecha, la duración, el título actual y la miniatura reales (se actualizan solos al abrir la página).',

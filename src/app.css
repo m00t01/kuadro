@@ -476,3 +476,9 @@ body.light .yp-pt{background:#e9e9e7}body.light .yp-pt.add{border-color:#bbb}
 .ype-ch{display:flex;align-items:center;gap:10px}.ype-ch .grow{display:flex;flex-direction:column}
 .yp-pt-tag.yt{background:#c00}
 body.light .ype{background:rgba(0,0,0,.015)}body.light .ype-warn{color:#8a5a00}body.light .ype-err{color:#b42318}body.light .yp-linked{color:#1a7f4b}
+/* ===== 1.8.0 YouTube sync ===== */
+.ytbar{display:flex;align-items:center;gap:10px;padding:6px 14px;border-bottom:1px solid var(--line);font-size:13px;background:rgba(229,72,77,.05)}.ytbar.err{background:rgba(229,72,77,.12)}.ytbar.err .muted{color:#ff9b93}
+.ytb-ic{width:22px;height:22px;border-radius:6px;background:#c4302b;color:#fff;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.modal.ytsync-m{width:min(640px,94vw)}.yss{display:flex;flex-direction:column;gap:14px}.yss-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.yss-grid select{width:100%}
+.yss .seg{display:inline-flex;align-self:flex-start;width:max-content}.yss-f{margin-top:18px}
+body.light .ytbar{background:#fdf3f2}body.light .ytbar.err{background:#fde2e0}body.light .ytbar.err .muted{color:#a1261c}

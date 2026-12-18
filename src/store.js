@@ -1,5 +1,5 @@
 // Motor de datos: lee y escribe el Sheet ubicando cada fila por su ID, nunca por posición.
-import { q, colL, colI, serialToISO, isISO, newId, norm, chunk, urls } from './util.js';
+import { q, colL, colI, serialToISO, isISO, newId, norm, chunk, urls, ytId } from './util.js';
 import DMP from 'diff-match-patch';
 import { t as tr } from './i18n.js';
 
@@ -875,6 +875,59 @@ export function createStore(api, me, opts = {}) {
   // Versión para el equipo: evita que dos computadoras disparen los mismos avisos.
   // 1) espera al azar, 2) relee el Sheet y respeta un candado vigente de otra persona,
   // 3) escribe su candado (se libera al terminar; si la app se cierra a medias vence en 30 s), 4) espera ~2.5 s y relee: solo sigue si el candado sigue siendo suyo.
+  // Agrega muchas filas de una vez (una sola escritura al Sheet en vez de una por fila). Las filas quedan al final.
+  function addRowsBulk(tab, list, o = {}) {
+    const T = S.tabs[tab]; if (!T || T.idCol < 0 || !list.length) return [];
+    if (!o.system && !can('addRows')) { toast(tr('No tienes permiso para agregar.'), 'error'); return []; }
+    const items = list.map(values => { const id = newId(), v = {}; T.header.forEach(h => { if (h && h !== 'ID') v[h] = type(h) === 'checkbox' ? false : ''; }); values = { ...defaultsFor(T, values), ...values }; Object.assign(v, values); const row = { id, tab, v, r: -1 }; newRows.set(id, row); return { id, values, row }; });
+    T.rows = [...T.rows, ...items.map(x => x.row)]; emit();
+    enqueue(async () => {
+      try {
+        await api.append(`${q(tab)}!A1`, items.map(x => { const line = Array(T.idCol + 1).fill(''); line[T.idCol] = x.id; return line; }), 'RAW');
+        const t = await fresh(tab), ids = new Set(items.map(x => x.id)), work = { rows: t.rows.filter(r => !ids.has(r.id)), header: t.header }, raw = [], ue = [];
+        for (const x of items) { const fr = t.rows.find(r => r.id === x.id); if (!fr) continue; const obj = autoVals(work, { ...x.values }); work.rows.push({ v: obj }); const w = cellWrites(tab, t, fr.r, obj); raw.push(...w.raw); ue.push(...w.ue); }
+        for (let i = 0; i < raw.length; i += 400) await send({ raw: raw.slice(i, i + 400), ue: [] }); for (let i = 0; i < ue.length; i += 400) await send({ raw: [], ue: ue.slice(i, i + 400) });
+        await log(items.map(x => [tab, x.id, '', '', JSON.stringify(x.values), 'create', x.values[S.config.settings.titleCol] || '']));
+        items.forEach(x => newRows.delete(x.id)); S.tabs[tab] = await fresh(tab); applyOpt();
+      } catch (e) { items.forEach(x => newRows.delete(x.id)); if (S.tabs[tab]) { const ids = new Set(items.map(x => x.id)); S.tabs[tab].rows = S.tabs[tab].rows.filter(r => !ids.has(r.id)); } throw e; }
+    });
+    return items.map(x => x.id);
+  }
+  // Candado compartido por el Sheet para que dos computadoras no hagan lo mismo a la vez (misma idea que en los avisos por fecha).
+  async function leaseRun(key, fn, o = {}) {
+    const jitter = o.jitter ?? 2500, settle = o.settle ?? 2500, ttl = o.ttl ?? 60000, sleep = ms => new Promise(r => setTimeout(r, ms));
+    await sleep(Math.random() * jitter); await refresh();
+    const L = (S.config.leases || {})[key]; if (L && L.by !== me.email && Date.parse(L.until) > Date.now()) return { busy: true };
+    const token = newId(); S.config.leases = { ...(S.config.leases || {}), [key]: { by: me.email, token, until: new Date(Date.now() + ttl).toISOString() } }; await saveConfig();
+    await sleep(settle); await refresh(); if (((S.config.leases || {})[key] || {}).token !== token) return { busy: true };
+    try { return await fn(); } finally { await idle(); if (((S.config.leases || {})[key] || {}).token === token) { const l = { ...S.config.leases }; delete l[key]; S.config.leases = l; await saveConfig(); } }
+  }
+  // Sincronizar una pestaña con un canal de YouTube: agrega al final los videos que todavía no están (por su enlace),
+  // con título, miniatura, enlace, fecha y el estado «Publicado». Los que ya se trajeron una vez no se vuelven a agregar aunque borres la fila.
+  const ytSyncOf = tab => (S.config.ytSync || {})[tab] || null;
+  function setYtSync(tab, cfg) { S.config.ytSync = { ...(S.config.ytSync || {}) }; if (cfg) S.config.ytSync[tab] = cfg; else delete S.config.ytSync[tab]; return saveConfig(); }
+  function ytIdsIn(tab) { const T = S.tabs[tab], ids = new Set(); if (!T) return ids; for (const r of T.rows) for (const v of Object.values(r.v)) for (const u of urls(v)) { const id = ytId(u); if (id) ids.add(id); } return ids; }
+  async function ytSync(tab, fetchList, o = {}) {
+    const cfg = ytSyncOf(tab); if (!cfg || !S.tabs[tab] || S.readOnly || !can('addRows')) return { added: 0, skipped: true };
+    const run = async () => {
+      const c = ytSyncOf(tab); if (!c) return { added: 0 };
+      const seen = new Set(c.seen || []), have = ytIdsIn(tab), known = new Set([...seen, ...have]);
+      const items = await fetchList(c, known); // del más nuevo al más viejo
+      const fresh = items.filter(it => it.id && !known.has(it.id)).reverse(); // los más viejos primero: el más nuevo queda hasta abajo
+      const T = S.tabs[tab], has = col => col && T.header.includes(col), st = S.config.settings;
+      const list = fresh.map(it => { const v = {}; v[st.titleCol] = it.title;
+        if (has(c.linkCol)) v[c.linkCol] = it.url; if (has(c.thumbCol)) v[c.thumbCol] = it.thumb || '';
+        if (has(c.statusCol) && c.statusVal) v[c.statusCol] = c.statusVal; if (c.setDate && has(c.dateCol) && it.published) v[c.dateCol] = it.published.slice(0, 10); return v; });
+      const ids = list.length ? addRowsBulk(tab, list, { system: true }) : [];
+      if (ids.length && c.folder && (S.config.folders || []).some(f => f.tab === tab && f.name === c.folder)) await moveToFolder(tab, ids, c.folder, { system: true });
+      const all = [...new Set([...(c.seen || []), ...items.map(it => it.id).filter(id => have.has(id) || fresh.some(f => f.id === id))])].slice(-5000);
+      S.config.ytSync = { ...(S.config.ytSync || {}), [tab]: { ...c, seen: all, last: new Date().toISOString(), lastAdded: ids.length, lastError: '' } }; await saveConfig();
+      if (ids.length && !o.quiet) toast(tr(ids.length === 1 ? 'YouTube: 1 video nuevo en «{t}»' : 'YouTube: {n} videos nuevos en «{t}»', { n: ids.length, t: tab }));
+      return { added: ids.length };
+    };
+    try { const r = o.noLease ? await run() : await leaseRun('yt:' + tab, run, o); return r; }
+    catch (e) { const c = ytSyncOf(tab); if (c) { S.config.ytSync = { ...S.config.ytSync, [tab]: { ...c, last: new Date().toISOString(), lastError: String(e.message || e) } }; saveConfig(); } throw e; }
+  }
   async function runDateAutomationsShared(o = {}) {
     const jitter = o.jitter ?? 2500, settle = o.settle ?? 2500, ttl = o.ttl ?? 30000, sleep = ms => new Promise(r => setTimeout(r, ms));
     const has = () => (S.config.automations || []).some(a => a.enabled !== false && a.when && a.when.type === 'date' && a.when.col);
@@ -900,5 +953,5 @@ export function createStore(api, me, opts = {}) {
     return true;
   }
   const searchPages = (qy, rows) => { const k = norm(qy); if (k.length < 2) return []; const out = []; for (const r of rows) { const md = S.pages[r.id]?.md; if (!md) continue; const i = norm(md).indexOf(k); if (i >= 0) out.push({ row: r, snippet: md.replace(/[#*>`\[\]-]/g, ' ').replace(/\s+/g, ' ').slice(Math.max(0, i - 30), i + 70) }); } return out; };
-  return { runAutomations, runDateAutomationsShared, todayISO, autoFill, setMany, undoLast, redoLast, setPageMeta, setPresence, editComment, deleteComment, searchPages, S, subscribe: f => { subs.add(f); return () => subs.delete(f); }, emit, toast, init, refresh, prepare, can, canEditCol, hiddenCols, hiddenTabs, type, myName, perms, setCell, resolveConflict, addRow, deleteRow, moveRow, reorder, undo, addColumn, renameColumn, deleteColumn, addTab, renameTab, tabNameError, deleteTab, restoreTab, canRestoreTab, undoable, folderCol, foldersOf, addFolder, dropRow, colorCol, setRowColor, ensureSysCol, progressOf, addChecklist, checkAll, checklists, defaultChecklists, runDateAutomations, addDays, moveToFolder, renameFolder, deleteFolder, syncGroups, folderNameError, renameOption, saveConfig, savePage, addComment, allRows, duplicates, idle, api };
+  return { runAutomations, runDateAutomationsShared, addRowsBulk, leaseRun, ytSyncOf, setYtSync, ytSync, ytIdsIn, todayISO, autoFill, setMany, undoLast, redoLast, setPageMeta, setPresence, editComment, deleteComment, searchPages, S, subscribe: f => { subs.add(f); return () => subs.delete(f); }, emit, toast, init, refresh, prepare, can, canEditCol, hiddenCols, hiddenTabs, type, myName, perms, setCell, resolveConflict, addRow, deleteRow, moveRow, reorder, undo, addColumn, renameColumn, deleteColumn, addTab, renameTab, tabNameError, deleteTab, restoreTab, canRestoreTab, undoable, folderCol, foldersOf, addFolder, dropRow, colorCol, setRowColor, ensureSysCol, progressOf, addChecklist, checkAll, checklists, defaultChecklists, runDateAutomations, addDays, moveToFolder, renameFolder, deleteFolder, syncGroups, folderNameError, renameOption, saveConfig, savePage, addComment, allRows, duplicates, idle, api };
 }
